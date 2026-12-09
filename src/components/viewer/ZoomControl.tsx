@@ -80,7 +80,7 @@ export function ZoomControl() {
 
   return (
     <div
-      className="flex h-10 flex-shrink-0 items-center gap-2 overflow-x-auto border-b border-border bg-background px-2.5"
+      className="flex h-10 flex-shrink-0 items-center gap-1 overflow-x-auto border-b border-border bg-background px-1 sm:gap-2 sm:px-2.5"
       role="toolbar"
       aria-label="뷰어 컨트롤"
     >
@@ -149,7 +149,7 @@ export function ZoomControl() {
         </Tooltip>
       </div>
 
-      <Separator orientation="vertical" className="h-4 flex-shrink-0" />
+      <Separator orientation="vertical" className="hidden h-4 flex-shrink-0 sm:block" />
 
       {/* 줌 컨트롤 */}
       <div className="flex flex-none items-center gap-1 sm:min-w-0 sm:flex-1 sm:gap-2">
@@ -196,12 +196,12 @@ export function ZoomControl() {
           <TooltipContent>확대</TooltipContent>
         </Tooltip>
 
-        <span className="w-11 flex-shrink-0 select-none text-right text-xs tabular-nums text-muted-foreground">
+        <span className="w-9 flex-shrink-0 select-none text-right sm:w-11 text-xs tabular-nums text-muted-foreground">
           {zoomPct}%
         </span>
       </div>
 
-      <Separator orientation="vertical" className="h-4 flex-shrink-0" />
+      <Separator orientation="vertical" className="hidden h-4 flex-shrink-0 sm:block" />
 
       {/* 보기 모드 (Phase 2에서 2페이지 추가) */}
       <div
@@ -256,7 +256,7 @@ export function ZoomControl() {
         </Tooltip>
       </div>
 
-      <Separator orientation="vertical" className="h-4 flex-shrink-0" />
+      <Separator orientation="vertical" className="hidden h-4 flex-shrink-0 sm:block" />
 
       {/* 맞춤 모드 */}
       <div className="flex flex-shrink-0 items-center gap-0.5">
