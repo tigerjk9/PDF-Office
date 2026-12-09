@@ -119,7 +119,7 @@ export function PasswordDialog({
                 aria-hidden
               />
               <span>
-                비밀번호가 올바르지 않습니다. 다시 확인하고 입력하세요.
+                비밀번호가 맞지 않습니다. 다시 확인하고 입력하세요.
               </span>
             </div>
           )}

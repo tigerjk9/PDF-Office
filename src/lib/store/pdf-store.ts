@@ -330,7 +330,7 @@ export const usePdfStore = create<PdfStore>()(
           },
 
           loadEncryptedDocument: async (file: File, password: string) => {
-            if (get().isLoading) return
+            if (get().isLoading) return false
             set({
               isLoading: true,
               loadingMessage: `Unlocking ${file.name}...`,
@@ -381,20 +381,17 @@ export const usePdfStore = create<PdfStore>()(
               }).catch(() => {
                 // 썸네일 실패는 silent — 페이지는 표시되어야 함
               })
+              return true
             } catch (cause) {
               const message =
                 cause instanceof Error ? cause.message : String(cause)
-              // 비밀번호 불일치는 명확히 안내(복구 가능),
-              // 그 외(여전히 암호 필요/파싱 실패 등)는 ENCRYPTED_PDF.
-              const err: PdfError = message.includes(WRONG_PASSWORD_PREFIX)
-                ? {
-                    code: 'ENCRYPTED_PDF',
-                    message: '비밀번호가 올바르지 않습니다.',
-                    cause,
-                    recoverable: true,
-                  }
-                : toPdfError(cause, 'ENCRYPTED_PDF')
-              set({ error: err })
+              // 비밀번호 불일치는 전역 오류로 올리지 않는다 — 비밀번호 창이
+              // false 반환값을 보고 창을 유지한 채 재입력을 안내한다.
+              // 그 외(파싱 실패 등)는 배너로 알린다.
+              if (!message.includes(WRONG_PASSWORD_PREFIX)) {
+                set({ error: toPdfError(cause, 'ENCRYPTED_PDF') })
+              }
+              return false
             } finally {
               set({ isLoading: false, loadingMessage: null })
             }
