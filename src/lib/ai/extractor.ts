@@ -24,19 +24,8 @@ import { PAGE_SEPARATOR } from './prompt'
  */
 export async function extractTextFromPdf(bytes: Uint8Array): Promise<string> {
   // 동적 import — pdfjs-dist는 번들 크기가 크고 워커가 브라우저 전용.
-  const pdfjs = await import('pdfjs-dist')
-
-  // 워커 설정 (clienthand-only).
-  // 호출 측이 미리 GlobalWorkerOptions.workerSrc를 설정했다면 그대로 유지.
-  if (
-    typeof window !== 'undefined' &&
-    !pdfjs.GlobalWorkerOptions.workerSrc
-  ) {
-    // 동일 버전의 워커 파일을 동적으로 로드.
-    // bundler가 workerPort/workerSrc를 처리하지 못하는 경우의 안전한 fallback.
-    pdfjs.GlobalWorkerOptions.workerSrc =
-      `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`
-  }
+  // 워커 주소는 공용 설정(앱 번들의 로컬 워커)을 쓴다 — 외부 CDN 의존 없음.
+  const { pdfjsLib: pdfjs } = await import('@/lib/pdf/worker-config')
 
   // pdfjs는 입력 Uint8Array를 내부에서 transfer해 비울 수 있으므로 복사본 전달.
   const data = bytes.slice()

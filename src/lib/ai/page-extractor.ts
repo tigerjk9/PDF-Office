@@ -61,14 +61,8 @@ export async function extractPagesForAI(
   bytes: Uint8Array,
   opts: ExtractOptions = {},
 ): Promise<ExtractedPage[]> {
-  const pdfjs = await import('pdfjs-dist')
-
-  if (
-    typeof window !== 'undefined' &&
-    !pdfjs.GlobalWorkerOptions.workerSrc
-  ) {
-    pdfjs.GlobalWorkerOptions.workerSrc = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`
-  }
+  // 워커 주소는 공용 설정(앱 번들의 로컬 워커)을 쓴다 — 외부 CDN 의존 없음.
+  const { pdfjsLib: pdfjs } = await import('@/lib/pdf/worker-config')
 
   // pdfjs가 입력 버퍼를 detach할 수 있으므로 방어적 복사.
   const data = bytes.slice()
