@@ -81,15 +81,35 @@ function makeId(): string {
   return `doc-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
 }
 
+/** 원문이 영어뿐일 때 대신 보여 줄 한국어 안내 */
+const GENERIC_MESSAGE: Partial<Record<PdfError['code'], string>> = {
+  INVALID_FILE: '열 수 없는 파일입니다.',
+  PARSE_FAILED: 'PDF를 읽는 중 문제가 생겼습니다.',
+  ENCRYPTED_PDF: '암호로 보호된 PDF입니다.',
+  OPERATION_FAILED: '작업을 마치지 못했습니다.',
+  EXPORT_FAILED: '파일을 저장하지 못했습니다.',
+}
+
 function toPdfError(cause: unknown, fallback: PdfError['code']): PdfError {
-  const message = cause instanceof Error ? cause.message : String(cause)
+  const raw = cause instanceof Error ? cause.message : String(cause)
   let code: PdfError['code'] = fallback
-  if (message.includes('ENCRYPTED_PDF')) code = 'ENCRYPTED_PDF'
-  else if (message.includes('INVALID_FILE')) code = 'INVALID_FILE'
-  else if (message.includes('PARSE_FAILED')) code = 'PARSE_FAILED'
+  if (raw.includes('ENCRYPTED_PDF')) code = 'ENCRYPTED_PDF'
+  else if (raw.includes('INVALID_FILE')) code = 'INVALID_FILE'
+  else if (raw.includes('PARSE_FAILED')) code = 'PARSE_FAILED'
+  // 'INVALID_FILE: …' 같은 코드 접두는 화면에 중복되므로 뗀다.
+  let message = raw.replace(/^[A-Z_]+:\s*/, '')
+  let detail: string | undefined
+  if (!/[가-힣]/.test(message)) {
+    // 라이브러리의 영어 원문은 한국어 안내로 바꾸고 원문은 detail로 남긴다.
+    detail = message || undefined
+    message = /worker/i.test(raw)
+      ? 'PDF 처리 모듈을 불러오지 못했습니다. 새로고침하거나 네트워크 연결을 확인하세요.'
+      : (GENERIC_MESSAGE[code] ?? '알 수 없는 오류가 생겼습니다.')
+  }
   return {
     code,
     message,
+    detail,
     cause,
     recoverable: code !== 'PARSE_FAILED',
   }
@@ -264,7 +284,7 @@ export const usePdfStore = create<PdfStore>()(
           // --- 문서 액션 ---
           loadDocument: async (file: File) => {
             if (get().isLoading) return
-            set({ isLoading: true, loadingMessage: `Parsing ${file.name}...`, error: null })
+            set({ isLoading: true, loadingMessage: `${file.name} 불러오는 중…`, error: null })
             try {
               const bytes = await fileToBytes(file)
               const metas = await getAllPageMeta(bytes)
@@ -309,7 +329,9 @@ export const usePdfStore = create<PdfStore>()(
                 // 썸네일 실패는 silent — 페이지는 표시되어야 함
               })
             } catch (cause) {
-              set({ error: toPdfError(cause, 'PARSE_FAILED') })
+              const err = toPdfError(cause, 'PARSE_FAILED')
+              // 여러 파일을 올릴 때 어느 파일인지 알 수 있게 파일명을 붙인다.
+              set({ error: { ...err, message: `${file.name} — ${err.message}` } })
             } finally {
               set({ isLoading: false, loadingMessage: null })
             }
@@ -320,20 +342,44 @@ export const usePdfStore = create<PdfStore>()(
             // (.catch 로 한 호출의 실패가 이후 큐를 오염시키지 않게 격리)
             uploadChain = uploadChain
               .then(async () => {
+                // 다음 파일 로드가 앞 파일의 오류를 지우므로 실패를 모아 두었다가
+                // 끝에 한꺼번에 보여 준다. (암호 PDF는 비밀번호 창이 따로 처리)
+                const failures: PdfError[] = []
                 for (const f of files) {
                   // eslint-disable-next-line no-await-in-loop
                   await get().loadDocument(f)
+                  const err = get().error
+                  if (err && err.code !== 'ENCRYPTED_PDF') failures.push(err)
                 }
+                if (failures.length === 0) return
+                if (get().error?.code === 'ENCRYPTED_PDF') return
+                set({
+                  error:
+                    failures.length === 1
+                      ? failures[0]
+                      : {
+                          code: failures[0].code,
+                          message: [
+                            `${failures.length}개 파일을 열지 못했습니다.`,
+                            ...failures.map((e) => `· ${e.message}`),
+                          ].join('\n'),
+                          detail: failures
+                            .map((e) => e.detail)
+                            .filter(Boolean)
+                            .join('\n') || undefined,
+                          recoverable: true,
+                        },
+                })
               })
               .catch(() => {})
             return uploadChain
           },
 
           loadEncryptedDocument: async (file: File, password: string) => {
-            if (get().isLoading) return
+            if (get().isLoading) return false
             set({
               isLoading: true,
-              loadingMessage: `Unlocking ${file.name}...`,
+              loadingMessage: `${file.name} 잠금 해제 중…`,
               error: null,
             })
             try {
@@ -381,20 +427,17 @@ export const usePdfStore = create<PdfStore>()(
               }).catch(() => {
                 // 썸네일 실패는 silent — 페이지는 표시되어야 함
               })
+              return true
             } catch (cause) {
               const message =
                 cause instanceof Error ? cause.message : String(cause)
-              // 비밀번호 불일치는 명확히 안내(복구 가능),
-              // 그 외(여전히 암호 필요/파싱 실패 등)는 ENCRYPTED_PDF.
-              const err: PdfError = message.includes(WRONG_PASSWORD_PREFIX)
-                ? {
-                    code: 'ENCRYPTED_PDF',
-                    message: '비밀번호가 올바르지 않습니다.',
-                    cause,
-                    recoverable: true,
-                  }
-                : toPdfError(cause, 'ENCRYPTED_PDF')
-              set({ error: err })
+              // 비밀번호 불일치는 전역 오류로 올리지 않는다 — 비밀번호 창이
+              // false 반환값을 보고 창을 유지한 채 재입력을 안내한다.
+              // 그 외(파싱 실패 등)는 배너로 알린다.
+              if (!message.includes(WRONG_PASSWORD_PREFIX)) {
+                set({ error: toPdfError(cause, 'ENCRYPTED_PDF') })
+              }
+              return false
             } finally {
               set({ isLoading: false, loadingMessage: null })
             }
@@ -436,7 +479,7 @@ export const usePdfStore = create<PdfStore>()(
             }
             set({
               isLoading: true,
-              loadingMessage: 'Applying operation...',
+              loadingMessage: '적용하는 중…',
               error: null,
             })
 
@@ -734,11 +777,25 @@ export const usePdfStore = create<PdfStore>()(
                 sizeBytes: newBytes.byteLength,
               }
 
+              // 선택 유지: 회전은 그대로, 순서 이동은 옮겨 간 위치로 따라가고,
+              // 삭제만 선택을 푼다(연속 회전·연속 이동이 가능하도록).
+              const nextSelected = (prev: PageIndex[]): PageIndex[] => {
+                if (op.type === 'rotate') return prev
+                if (op.type === 'reorder') {
+                  return prev
+                    .map((oldIdx) => op.newOrder.indexOf(oldIdx))
+                    .filter((i) => i >= 0)
+                    .sort((a, b) => a - b)
+                }
+                return []
+              }
+
               set((s) => ({
                 documents: s.documents.map((d) =>
                   d.id === doc.id ? updatedDoc : d,
                 ),
-                selectedPages: [],
+                selectedPages:
+                  s.activeDocId === doc.id ? nextSelected(s.selectedPages) : [],
                 viewer: {
                   ...s.viewer,
                   currentPageIndex: Math.min(

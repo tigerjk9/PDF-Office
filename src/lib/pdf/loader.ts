@@ -62,7 +62,7 @@ export async function loadPdfDocument(
       throw new Error('ENCRYPTED_PDF: 암호화된 PDF입니다. 비밀번호가 필요합니다.')
     }
     if (err?.name === 'InvalidPDFException') {
-      throw new Error('INVALID_FILE: 유효하지 않은 PDF 파일입니다.')
+      throw new Error('INVALID_FILE: PDF 파일이 손상되어 열 수 없습니다.')
     }
     throw new Error(`PARSE_FAILED: ${err?.message ?? 'PDF 파싱 실패'}`)
   }
@@ -117,6 +117,28 @@ export async function fileToBytes(file: File, maxBytes = 100 * 1024 * 1024): Pro
   if (file.type && file.type !== 'application/pdf') {
     throw new Error('INVALID_FILE: PDF 파일이 아닙니다.')
   }
+  if (file.size === 0) {
+    throw new Error('INVALID_FILE: 빈 파일입니다(0바이트).')
+  }
   const buf = await file.arrayBuffer()
-  return new Uint8Array(buf)
+  const bytes = new Uint8Array(buf)
+  // PDF는 앞부분에 '%PDF-' 머리글이 있다. 없으면 이름만 .pdf인 다른 파일.
+  if (!hasPdfHeader(bytes)) {
+    throw new Error('INVALID_FILE: PDF 형식이 아닌 파일입니다. 이름만 .pdf인지 확인하세요.')
+  }
+  return bytes
+}
+
+/** 앞 1024바이트 안에 '%PDF-' 머리글이 있는지 (pdf.js와 같은 허용 범위) */
+function hasPdfHeader(bytes: Uint8Array): boolean {
+  const limit = Math.min(bytes.length - 5, 1024)
+  for (let i = 0; i <= limit; i++) {
+    if (
+      bytes[i] === 0x25 && bytes[i + 1] === 0x50 && bytes[i + 2] === 0x44 &&
+      bytes[i + 3] === 0x46 && bytes[i + 4] === 0x2d
+    ) {
+      return true
+    }
+  }
+  return false
 }

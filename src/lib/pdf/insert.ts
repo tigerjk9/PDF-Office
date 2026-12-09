@@ -8,7 +8,7 @@
  * (코딩 규칙: 800줄 이내, 도메인별 분할)
  */
 
-import { PDFDocument, StandardFonts, degrees, rgb } from 'pdf-lib'
+import { PDFDocument, StandardFonts, degrees, rgb, type PDFImage } from 'pdf-lib'
 
 /** A4 기본 크기 (pt) — 빈 페이지 size 미지정 시 폴백 */
 const A4: { width: number; height: number } = { width: 595.28, height: 841.89 }
@@ -156,42 +156,119 @@ export async function applyWatermark(
   }
 
   const doc = await PDFDocument.load(bytes, { ignoreEncryption: false })
-  const font = await doc.embedFont(StandardFonts.HelveticaBold)
 
   const opacity = clamp01(opts?.opacity ?? 0.15)
   const rotationDeg = opts?.rotationDeg ?? 45
+  const rad = (rotationDeg * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+
+  // 표준 14 글꼴(Helvetica)은 WinAnsi(라틴 1) 글자만 그릴 수 있다.
+  // 한글 등 그 밖의 글자가 있으면 캔버스에 글자를 그려 PNG 이미지로 넣는다.
+  const useImage = !isWinAnsiSafe(trimmed)
+  const font = useImage ? null : await doc.embedFont(StandardFonts.HelveticaBold)
+  // 페이지 크기마다 글자 크기가 달라질 수 있어 크기별로 한 번만 임베드한다.
+  const imageCache = new Map<number, { image: PDFImage; width: number; height: number }>()
 
   for (const page of doc.getPages()) {
     const { width, height } = page.getSize()
     // fontSize 미지정 시 페이지 폭 기준으로 산정(대각선에 적당히 큰 글자).
     const fontSize = opts?.fontSize ?? Math.max(24, Math.min(width, height) * 0.12)
-
-    const textWidth = font.widthOfTextAtSize(trimmed, fontSize)
-    const textHeight = font.heightAtSize(fontSize)
-
-    // 회전 각도를 고려해 페이지 중앙에 텍스트의 중심이 오도록 보정.
-    const rad = (rotationDeg * Math.PI) / 180
-    const cos = Math.cos(rad)
-    const sin = Math.sin(rad)
     const cx = width / 2
     const cy = height / 2
-    // drawText의 x,y는 텍스트 baseline 시작점. 텍스트 중심을 페이지 중심에
-    // 맞추기 위해 회전 좌표계에서 (-w/2, -h/2) 만큼 평행이동.
-    const x = cx - (textWidth / 2) * cos + (textHeight / 2) * sin
-    const y = cy - (textWidth / 2) * sin - (textHeight / 2) * cos
 
-    page.drawText(trimmed, {
-      x,
-      y,
-      size: fontSize,
-      font,
-      color: rgb(0.5, 0.5, 0.5),
+    if (font) {
+      const textWidth = font.widthOfTextAtSize(trimmed, fontSize)
+      const textHeight = font.heightAtSize(fontSize)
+      // drawText의 x,y는 텍스트 baseline 시작점. 텍스트 중심을 페이지 중심에
+      // 맞추기 위해 회전 좌표계에서 (-w/2, -h/2) 만큼 평행이동.
+      page.drawText(trimmed, {
+        x: cx - (textWidth / 2) * cos + (textHeight / 2) * sin,
+        y: cy - (textWidth / 2) * sin - (textHeight / 2) * cos,
+        size: fontSize,
+        font,
+        color: rgb(0.5, 0.5, 0.5),
+        opacity,
+        rotate: degrees(rotationDeg),
+      })
+      continue
+    }
+
+    let img = imageCache.get(fontSize)
+    if (!img) {
+      const rendered = await renderTextPng(trimmed, fontSize)
+      img = { image: await doc.embedPng(rendered.png), width: rendered.width, height: rendered.height }
+      imageCache.set(fontSize, img)
+    }
+    // drawImage도 왼쪽 아래 모서리를 기준으로 회전하므로 같은 방식으로 중앙 정렬.
+    page.drawImage(img.image, {
+      x: cx - (img.width / 2) * cos + (img.height / 2) * sin,
+      y: cy - (img.width / 2) * sin - (img.height / 2) * cos,
+      width: img.width,
+      height: img.height,
       opacity,
       rotate: degrees(rotationDeg),
     })
   }
 
   return doc.save()
+}
+
+/** Helvetica(WinAnsi)로 그릴 수 있는 글자만 있는지 (인쇄 가능한 라틴 1 범위). */
+function isWinAnsiSafe(text: string): boolean {
+  return /^[\x20-\x7E\xA0-\xFF]*$/.test(text)
+}
+
+/** PNG 해상도 배율 — 1pt당 픽셀 수. 인쇄에도 거칠지 않을 만큼. */
+const WATERMARK_PX_PER_PT = 4
+const MAX_CANVAS_PX = 8000
+
+/**
+ * 워터마크 글자를 캔버스에 회색 굵은 글씨로 그려 PNG 바이트로 돌려준다.
+ * 반환하는 width/height는 PDF 좌표(pt) 기준 크기다.
+ */
+async function renderTextPng(
+  text: string,
+  fontSize: number,
+): Promise<{ png: Uint8Array; width: number; height: number }> {
+  if (typeof document === 'undefined') {
+    throw new Error('OPERATION_FAILED: 이 환경에서는 한글 워터마크를 만들 수 없습니다.')
+  }
+  // 웹폰트(Pretendard)가 준비된 뒤에 그려야 글꼴이 바뀌지 않는다.
+  try {
+    await document.fonts?.ready
+  } catch {
+    /* 무시 — 시스템 글꼴로 그린다 */
+  }
+  const family =
+    getComputedStyle(document.body).fontFamily || 'system-ui, sans-serif'
+  const canvas = document.createElement('canvas')
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('OPERATION_FAILED: 워터마크 이미지를 만들 수 없습니다.')
+
+  const font = (px: number) => `700 ${px}px ${family}`
+  ctx.font = font(fontSize)
+  const widthPt = Math.ceil(ctx.measureText(text).width) + 2
+  const heightPt = Math.ceil(fontSize * 1.3)
+  const scale = Math.min(WATERMARK_PX_PER_PT, MAX_CANVAS_PX / Math.max(widthPt, heightPt))
+
+  canvas.width = Math.max(1, Math.round(widthPt * scale))
+  canvas.height = Math.max(1, Math.round(heightPt * scale))
+  ctx.scale(scale, scale)
+  ctx.font = font(fontSize)
+  ctx.fillStyle = 'rgb(128, 128, 128)'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(text, 1, heightPt / 2)
+
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, 'image/png'),
+  )
+  if (!blob) throw new Error('OPERATION_FAILED: 워터마크 이미지를 만들 수 없습니다.')
+  return {
+    png: new Uint8Array(await blob.arrayBuffer()),
+    width: widthPt,
+    height: heightPt,
+  }
 }
 
 /** 0~1 범위로 클램프 */

@@ -120,18 +120,20 @@ export function useEncryptedUpload(): UseEncryptedUploadReturn {
       setUnlocking(true)
       attemptingRef.current = true
       try {
-        await loadEncryptedDocument(file, password)
-        // 성공 판정: 에러가 다시 ENCRYPTED_PDF가 아니면 닫는다.
-        const stillEncrypted =
-          usePdfStore.getState().error?.code === 'ENCRYPTED_PDF'
-        if (!stillEncrypted) {
-          attemptingRef.current = false
+        // 성공 여부를 반환값으로 판단한다. (예전에는 store.error를 다시 읽었는데,
+        // 위 효과가 오류를 곧바로 지워 틀린 비밀번호도 성공으로 오판했다.)
+        const ok = await loadEncryptedDocument(file, password)
+        attemptingRef.current = false
+        if (ok) {
           setRetryFailed(false)
           setEncryptedFile(null)
           setPasswordOpen(false)
+        } else if (usePdfStore.getState().error == null) {
+          // 비밀번호 불일치 — 창을 유지하고 다시 입력하도록 안내.
+          setRetryFailed(true)
         }
-        // 여전히 ENCRYPTED_PDF면 위 useEffect가 retryFailed=true로 재안내.
       } finally {
+        attemptingRef.current = false
         setUnlocking(false)
       }
     },

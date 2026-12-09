@@ -102,7 +102,12 @@ export function ConvertPanel() {
     cachedAt,
   } = useAiConverterContract()
 
-  const currentKey = getApiKey(provider) ?? ''
+  // 입력칸은 React state로 관리한다. localStorage만 쓰면 재렌더가 없어
+  // 제어 입력이 매번 빈칸으로 되돌아간다. 초기값은 제공자별 저장값.
+  const [currentKey, setCurrentKey] = useState('')
+  useEffect(() => {
+    setCurrentKey(getApiKey(provider) ?? '')
+  }, [provider, getApiKey])
   const providerInfo = PROVIDERS.find((p) => p.id === provider)!
 
   // P2-7: 활성 문서의 캐시 키 (동결 계약 계산식과 일치).
@@ -186,7 +191,9 @@ export function ConvertPanel() {
   }
 
   const handleKeyChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setApiKey(provider, e.target.value)
+    const value = e.target.value
+    setCurrentKey(value)
+    setApiKey(provider, value)
   }
 
   const progressPct = Math.round(progress * 100)
@@ -378,7 +385,9 @@ export function ConvertPanel() {
             </button>
           </div>
           <p className="mt-1.5 text-2xs text-muted-foreground">
-            브라우저에만 저장되며 서버로 전송되지 않습니다.
+            키는 이 브라우저에만 저장됩니다. 변환할 때만 이 사이트 서버를
+            거쳐 선택한 AI 회사로 전달되며, 서버에 저장하거나 기록하지
+            않습니다.
           </p>
         </div>
 

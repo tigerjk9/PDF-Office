@@ -171,8 +171,11 @@ export interface PdfStore {
   // --- 액션: 문서 ---
   loadDocument: (file: File) => Promise<void>
   loadDocuments: (files: File[]) => Promise<void>
-  /** 암호화 PDF를 비밀번호로 재시도 로드 (P2-8). */
-  loadEncryptedDocument: (file: File, password: string) => Promise<void>
+  /**
+   * 암호화 PDF를 비밀번호로 재시도 로드 (P2-8).
+   * 열리면 true, 비밀번호가 틀리거나 실패하면 false.
+   */
+  loadEncryptedDocument: (file: File, password: string) => Promise<boolean>
   removeDocument: (docId: DocId) => void
   setActiveDoc: (docId: DocId | null) => void
 
@@ -292,7 +295,10 @@ export type PdfErrorCode =
 
 export interface PdfError {
   code: PdfErrorCode
+  /** 사용자에게 보여 줄 한국어 메시지 (오류 코드 접두 없음) */
   message: string
+  /** 원문(영어) 오류 메시지 — 한국어로 바꿔 보여 줄 때만 남긴다 */
+  detail?: string
   cause?: unknown
   recoverable: boolean
 }
