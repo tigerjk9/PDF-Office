@@ -152,7 +152,7 @@ export function ZoomControl() {
       <Separator orientation="vertical" className="h-4 flex-shrink-0" />
 
       {/* 줌 컨트롤 */}
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+      <div className="flex flex-none items-center gap-1 sm:min-w-0 sm:flex-1 sm:gap-2">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -169,7 +169,7 @@ export function ZoomControl() {
           <TooltipContent>축소</TooltipContent>
         </Tooltip>
 
-        <div className="flex w-24 flex-shrink-0 items-center sm:w-36">
+        <div className="hidden w-24 flex-shrink-0 items-center sm:flex sm:w-36">
           <Slider
             value={[zoom]}
             min={MIN_ZOOM}
