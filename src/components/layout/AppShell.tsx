@@ -50,6 +50,19 @@ import { HelpSheet } from '@/components/help/HelpSheet'
 import { AppFooter } from '@/components/layout/AppFooter'
 import { PanelResizer } from '@/components/layout/PanelResizer'
 import { usePanelWidth } from '@/hooks/usePanelWidth'
+import type { PdfErrorCode } from '@/lib/types'
+
+/** 오류 배너 제목 — 영어 오류 코드 대신 보여 준다. */
+const ERROR_TITLE: Partial<Record<PdfErrorCode, string>> = {
+  INVALID_FILE: '열 수 없는 파일',
+  PARSE_FAILED: 'PDF를 읽지 못함',
+  ENCRYPTED_PDF: '암호로 보호된 PDF',
+  OPERATION_FAILED: '작업 실패',
+  EXPORT_FAILED: '저장 실패',
+  AI_API_ERROR: 'AI 변환 오류',
+  AI_QUOTA_EXCEEDED: 'AI 사용 한도 초과',
+  NETWORK_ERROR: '네트워크 오류',
+}
 
 /**
  * 전체 앱 셸.
@@ -294,14 +307,19 @@ export function AppShell() {
             role="alert"
             className="flex animate-fade-in items-center justify-between gap-3 border-b border-destructive-soft-border bg-destructive-soft px-4 py-2 text-sm text-destructive"
           >
-            <div className="flex min-w-0 items-center gap-2">
-              <AlertCircle className="h-4 w-4 flex-shrink-0" aria-hidden />
-              <span className="flex-shrink-0 font-medium">{error.code}</span>
+            <div className="flex min-w-0 items-start gap-2">
+              <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden />
+              <span className="flex-shrink-0 font-medium">
+                {ERROR_TITLE[error.code] ?? '오류'}
+              </span>
               <span
-                className="h-3 w-px flex-shrink-0 bg-destructive/30"
+                className="mt-1 h-3 w-px flex-shrink-0 bg-destructive/30"
                 aria-hidden
               />
-              <span className="truncate text-destructive/90">
+              <span
+                className="min-w-0 whitespace-pre-line break-words text-destructive/90"
+                title={error.detail}
+              >
                 {error.message}
               </span>
             </div>

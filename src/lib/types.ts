@@ -295,7 +295,10 @@ export type PdfErrorCode =
 
 export interface PdfError {
   code: PdfErrorCode
+  /** 사용자에게 보여 줄 한국어 메시지 (오류 코드 접두 없음) */
   message: string
+  /** 원문(영어) 오류 메시지 — 한국어로 바꿔 보여 줄 때만 남긴다 */
+  detail?: string
   cause?: unknown
   recoverable: boolean
 }
