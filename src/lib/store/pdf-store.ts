@@ -777,11 +777,25 @@ export const usePdfStore = create<PdfStore>()(
                 sizeBytes: newBytes.byteLength,
               }
 
+              // 선택 유지: 회전은 그대로, 순서 이동은 옮겨 간 위치로 따라가고,
+              // 삭제만 선택을 푼다(연속 회전·연속 이동이 가능하도록).
+              const nextSelected = (prev: PageIndex[]): PageIndex[] => {
+                if (op.type === 'rotate') return prev
+                if (op.type === 'reorder') {
+                  return prev
+                    .map((oldIdx) => op.newOrder.indexOf(oldIdx))
+                    .filter((i) => i >= 0)
+                    .sort((a, b) => a - b)
+                }
+                return []
+              }
+
               set((s) => ({
                 documents: s.documents.map((d) =>
                   d.id === doc.id ? updatedDoc : d,
                 ),
-                selectedPages: [],
+                selectedPages:
+                  s.activeDocId === doc.id ? nextSelected(s.selectedPages) : [],
                 viewer: {
                   ...s.viewer,
                   currentPageIndex: Math.min(
